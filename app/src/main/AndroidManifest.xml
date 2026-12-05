@@ -81,6 +81,11 @@
             android:name=".backup.BackupActionReceiver"
             android:exported="false" />
 
+        <!-- The download notification's Cancel action (docs/SOURCES.md §12). -->
+        <receiver
+            android:name=".download.DownloadActionReceiver"
+            android:exported="false" />
+
         <!-- Chromecast (docs/SOURCES.md §11): Default Media Receiver options, read by the Cast SDK. -->
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"

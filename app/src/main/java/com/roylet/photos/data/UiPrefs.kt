@@ -3,6 +3,8 @@ package com.roylet.photos.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.roylet.photos.domain.library.FolderPrefs
+import com.roylet.photos.download.DownloadLocation
+import com.roylet.photos.download.EditedPreference
 import com.roylet.photos.domain.library.PhotosFolderMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +62,28 @@ class UiPrefs(context: Context?) {
     fun setCastUsePublic(on: Boolean) {
         _castPublic.value = on
         prefs?.edit()?.putBoolean("castUsePublic", on)?.apply()
+    }
+
+    private val _downloadLocation = MutableStateFlow(
+        prefs?.getString("downloadLocation", null)?.let { v -> DownloadLocation.entries.firstOrNull { it.name == v } } ?: DownloadLocation.PICTURES,
+    )
+    /** Settings → Downloads → "Download location": where "Download to device" saves (Pictures/Photos by default). */
+    val downloadLocation: StateFlow<DownloadLocation> = _downloadLocation.asStateFlow()
+
+    fun setDownloadLocation(location: DownloadLocation) {
+        _downloadLocation.value = location
+        prefs?.edit()?.putString("downloadLocation", location.name)?.apply()
+    }
+
+    private val _downloadEdited = MutableStateFlow(
+        prefs?.getString("downloadEdited", null)?.let { v -> EditedPreference.entries.firstOrNull { it.name == v } } ?: EditedPreference.ASK,
+    )
+    /** Settings → Downloads → "Prefer original/edited": for items Immich has edited, ask once per download, or always take one. */
+    val downloadEdited: StateFlow<EditedPreference> = _downloadEdited.asStateFlow()
+
+    fun setDownloadEdited(pref: EditedPreference) {
+        _downloadEdited.value = pref
+        prefs?.edit()?.putString("downloadEdited", pref.name)?.apply()
     }
 
     /** Library → On this device: hidden folders and which folders show in Photos (bucket ids). */

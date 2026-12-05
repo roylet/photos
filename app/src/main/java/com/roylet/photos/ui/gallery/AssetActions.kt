@@ -25,6 +25,8 @@ interface AssetActions {
     fun archive(ids: List<String>, timeline: TimelineRepository?) {}
     /** Moves to Immich trash (with undo). */
     fun delete(ids: List<String>, timeline: TimelineRepository?) {}
+    /** "Download to device": saves the Immich originals of [ids] that aren't on the phone yet into its gallery. */
+    fun download(ids: List<String>, timeline: TimelineRepository?) {}
 
     /* Album pages. */
     fun shareAlbum(albumId: String) {}

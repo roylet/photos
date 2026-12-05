@@ -19,6 +19,8 @@ import com.roylet.photos.domain.timeline.TimelineRegistry
 import com.roylet.photos.domain.timeline.TimelineRepository
 import com.roylet.photos.domain.timeline.Visibility
 import com.roylet.photos.immich.ImmichApi
+import com.roylet.photos.download.DownloadRequests
+import com.roylet.photos.download.Downloads
 import com.roylet.photos.share.ShareCompression
 import com.roylet.photos.share.ShareItemInfo
 import com.roylet.photos.share.SharePhase
@@ -103,6 +105,8 @@ class LibraryActions(
     private val inBackedUpFolder: suspend (List<String>) -> Boolean = { false },
     /** Compressed "Send file" (Smaller / Smallest); null hides the quality choice. */
     private val compression: ShareCompression? = null,
+    /** "Download to device" (docs/SOURCES.md §12); null: nothing to download from. */
+    private val downloads: DownloadRequests? = null,
 ) : AssetActions {
 
     /** The answer to "Delete from:" for this session (asked once, then used for every delete). */
@@ -123,6 +127,18 @@ class LibraryActions(
     var compressing by mutableStateOf<CompressState?>(null)
         private set
     private var compressJob: Job? = null
+
+    /**
+     * "Download to device": the Immich copies of [ids] that aren't on the phone (local-only and
+     * merged items are skipped), handed to the download manager, which asks "Original or edited?"
+     * when it applies and shows the progress.
+     */
+    override fun download(ids: List<String>, timeline: TimelineRepository?) {
+        val d = downloads ?: return
+        val remote = Downloads.toFetch(ids, timeline)
+        if (remote.isEmpty()) { snackbar.show(Downloads.ALREADY_HERE); return }
+        d.request(remote)
+    }
 
     fun closeSheet() {
         cancelTransfer()

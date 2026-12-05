@@ -80,6 +80,13 @@ import com.roylet.photos.backup.BackupManager
 import com.roylet.photos.backup.BackupPrefs
 import com.roylet.photos.backup.ImmichBackupRemote
 import com.roylet.photos.backup.WorkBackupScheduler
+import com.roylet.photos.download.AndroidDownloadSink
+import com.roylet.photos.download.DownloadEngine
+import com.roylet.photos.download.DownloadJobStore
+import com.roylet.photos.download.DownloadManager
+import com.roylet.photos.download.ImmichDownloadRemote
+import com.roylet.photos.download.IndexDownloadRegistry
+import com.roylet.photos.download.WorkDownloadScheduler
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.CoroutineScope
@@ -372,6 +379,35 @@ class AppContainer(context: Context) {
         )
     }
 
+    /* ---------------- Download to device (docs/SOURCES.md §12) ---------------- */
+
+    /** "Download to device": the "Original or edited?" question, the queue, progress and the snackbar's outcome. */
+    val downloads: DownloadManager by lazy {
+        DownloadManager(
+            store = DownloadJobStore(File(app.filesDir, "downloads")),
+            scheduler = WorkDownloadScheduler(app),
+            location = { uiPrefs.downloadLocation.value },
+            preference = { uiPrefs.downloadEdited.value },
+            remote = { api()?.let(::ImmichDownloadRemote) },
+            scope = uiScope,
+            onFinished = { device.indexer.requestSync(0) },
+        )
+    }
+
+    /** One download job's loop: `/original` streamed into a pending MediaStore item, then recorded as the asset's phone copy. */
+    val downloadEngine: DownloadEngine by lazy {
+        DownloadEngine(
+            remote = { api()?.let(::ImmichDownloadRemote) },
+            sink = AndroidDownloadSink(app),
+            index = IndexDownloadRegistry(device.dao, device.db.matches(), device.indexer),
+            onRegistered = {
+                runCatching { matcher.noteUploaded() }
+                // The merged timeline shows the downloads as on both sides at once.
+                uiScope.launch { onDeviceChanged() }
+            },
+        )
+    }
+
     /** Whether any of [ids] (phone or Immich ids) is in a folder backup covers: the delete sheet warns then. */
     suspend fun inBackedUpFolder(ids: List<String>): Boolean {
         if (!hasServer) return false
@@ -407,6 +443,7 @@ class AppContainer(context: Context) {
             session = ::sessionKey,
             inBackedUpFolder = ::inBackedUpFolder,
             compression = shareCompressor,
+            downloads = downloads,
         )
     }
 

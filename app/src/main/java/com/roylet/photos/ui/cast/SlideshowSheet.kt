@@ -23,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -88,8 +89,8 @@ fun SlideshowSheet(
     }
 }
 
-/** One row of the viewer's ⋯ sheet. */
-class MoreAction(val icon: ImageVector, val label: String, val detail: String?, val onClick: () -> Unit)
+/** One row of the viewer's ⋯ sheet. A disabled row stays visible, greyed, with [detail] saying why. */
+class MoreAction(val icon: ImageVector, val label: String, val detail: String?, val enabled: Boolean = true, val tag: String? = null, val onClick: () -> Unit)
 
 /** The viewer's ⋯: slideshow (on the TV while casting), stop casting. */
 @Composable
@@ -98,10 +99,14 @@ fun ViewerMoreSheet(visible: Boolean, actions: List<MoreAction>, onDismiss: () -
         Column(Modifier.fillMaxWidth().testTag("viewer-more"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             actions.forEach { a ->
                 Row(
-                    Modifier.fillMaxWidth().clip(BrutalShape).clickable { a.onClick() }.padding(vertical = 10.dp),
+                    Modifier.fillMaxWidth().clip(BrutalShape)
+                        .then(if (a.tag != null) Modifier.testTag(a.tag) else Modifier)
+                        .clickable(enabled = a.enabled) { a.onClick() }
+                        .padding(vertical = 10.dp)
+                        .alpha(if (a.enabled) 1f else 0.5f),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconBadge(a.icon, fill = Palette.card, size = 40.dp)
+                    IconBadge(a.icon, fill = if (a.enabled) Palette.card else Palette.sand, size = 40.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(a.label, style = Type.Title, color = Palette.ink)
@@ -114,4 +119,4 @@ fun ViewerMoreSheet(visible: Boolean, actions: List<MoreAction>, onDismiss: () -
 }
 
 /** The ⋯ row that stops casting. */
-fun stopCastingAction(tvName: String, onStop: () -> Unit) = MoreAction(Icons.Rounded.StopCircle, "Stop casting", "Disconnect from $tvName", onStop)
+fun stopCastingAction(tvName: String, onStop: () -> Unit) = MoreAction(Icons.Rounded.StopCircle, "Stop casting", "Disconnect from $tvName", onClick = onStop)

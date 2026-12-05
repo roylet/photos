@@ -74,6 +74,7 @@ import com.roylet.photos.ui.gallery.FakeMediaUrls
 import com.roylet.photos.ui.actions.ActionSheets
 import com.roylet.photos.ui.actions.LocalLibraryActions
 import com.roylet.photos.ui.components.BrutalSnackbarHost
+import com.roylet.photos.ui.download.DownloadHost
 import com.roylet.photos.ui.components.LocalSnackbar
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.navigationBars
@@ -296,6 +297,11 @@ fun AppNav(container: AppContainer, nav: NavHostController = rememberNavControll
                 loadDetails = { id -> container.library.details(id) },
             )
             ActionSheets(container.actions)
+            // Download to device: "Original or edited?", progress, and "Downloaded 12 items · VIEW" (the folder's page).
+            DownloadHost(container.downloads, onOpenFolder = { bucket ->
+                viewer.close()
+                nav.navigate(Routes.album(TimelineFilter.FOLDER_PREFIX + bucket))
+            })
             BrutalSnackbarHost(
                 container.snackbar,
                 Modifier.align(Alignment.BottomCenter)

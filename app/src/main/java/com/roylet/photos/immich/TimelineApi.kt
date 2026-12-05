@@ -112,6 +112,7 @@ data class AssetDto(
     val checksum: String? = null,
     val originalMimeType: String? = null,
     val fileCreatedAt: String? = null,
+    val fileModifiedAt: String? = null,
     val localDateTime: String? = null,
     val isFavorite: Boolean = false,
     val isArchived: Boolean = false,

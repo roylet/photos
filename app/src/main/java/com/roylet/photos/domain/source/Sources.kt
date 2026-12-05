@@ -73,6 +73,12 @@ enum class SourceBadge { LocalOnly, RemoteOnly, Both }
 /** What a source (or the active combination of sources) can do; the UI hides what's missing. */
 enum class Capability {
     SHARE_LINKS, PEOPLE, MAP, SMART_SEARCH, ARCHIVE, STACKS, SERVER_ALBUMS, FOLDERS, TRASH, FAVORITE, MEMORIES, EDIT_SAVE,
+    /**
+     * "Download to device": copy an Immich item's original into the phone's MediaStore. Only Immich
+     * has it (so it shows only while a server is connected); items already on the phone show the
+     * action disabled ("Already on this device"), see `download/DownloadAvailability`.
+     */
+    DOWNLOAD_TO_DEVICE,
 }
 
 /** An immutable set of [Capability] flags. */
