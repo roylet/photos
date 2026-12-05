@@ -1,5 +1,8 @@
 package com.roylet.photos.ui.settings
 
+import androidx.compose.material.icons.rounded.Download
+import com.roylet.photos.download.EditedPreference
+import com.roylet.photos.download.DownloadLocation
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
@@ -44,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,6 +116,8 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onConnect: () ->
     }.collectAsState()
     LaunchedEffect(server != null) { if (server != null) container.device.refreshMatching() }
     val castPublic by container.uiPrefs.castUsePublic.collectAsState()
+    val downloadLocation by container.uiPrefs.downloadLocation.collectAsState()
+    val downloadEdited by container.uiPrefs.downloadEdited.collectAsState()
     var castSignIn by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
     val crashLog = remember { CrashLog.of(context) }
@@ -153,6 +159,10 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit, onConnect: () ->
         casting = casting,
         onCastSignIn = { castSignIn = true },
         onCastUsePublic = container.uiPrefs::setCastUsePublic,
+        downloadLocation = if (server != null) downloadLocation else null,
+        onDownloadLocation = container.uiPrefs::setDownloadLocation,
+        downloadEdited = downloadEdited,
+        onDownloadEdited = container.uiPrefs::setDownloadEdited,
         appVersion = appVersion,
         lastCrash = lastCrash,
         onShowCrash = { showCrash = true },
@@ -255,6 +265,11 @@ fun SettingsContent(
     casting: CastingSettings? = null,
     onCastSignIn: () -> Unit = {},
     onCastUsePublic: (Boolean) -> Unit = {},
+    /** Settings → Downloads (with a server): where "Download to device" saves; null hides the section. */
+    downloadLocation: DownloadLocation? = null,
+    onDownloadLocation: (DownloadLocation) -> Unit = {},
+    downloadEdited: EditedPreference = EditedPreference.ASK,
+    onDownloadEdited: (EditedPreference) -> Unit = {},
     /** Settings → About: the version name, and the last crash report (null: none recorded). */
     appVersion: String? = null,
     lastCrash: String? = null,
@@ -281,6 +296,12 @@ fun SettingsContent(
                 CastingCard(casting, onCastSignIn, onCastUsePublic)
             }
 
+            if (downloadLocation != null) {
+                Spacer(Modifier.height(4.dp))
+                SectionLabel("Downloads")
+                DownloadsCard(downloadLocation, onDownloadLocation, downloadEdited, onDownloadEdited)
+            }
+
             Spacer(Modifier.height(4.dp))
             SectionLabel("Appearance")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -303,6 +324,52 @@ fun SettingsContent(
             AboutCard(appVersion, lastCrash, onShowCrash)
             Spacer(Modifier.height(16.dp))
         }
+    }
+}
+
+/** Settings → Downloads: "Download location" and "Prefer original/edited" for "Download to device". */
+@Composable
+private fun DownloadsCard(
+    location: DownloadLocation,
+    onLocation: (DownloadLocation) -> Unit,
+    edited: EditedPreference,
+    onEdited: (EditedPreference) -> Unit,
+) {
+    BrutalCard(Modifier.fillMaxWidth().testTag("settings-downloads")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconBadge(Icons.Rounded.Download, fill = Palette.mint, size = 40.dp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Download to device", style = Type.Title, color = Palette.ink)
+                Text("Immich photos and videos saved into this phone's gallery", style = Type.Small, color = Palette.mutedInk)
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text("DOWNLOAD LOCATION", style = Type.Tiny, color = Palette.mutedInk)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DownloadLocation.entries.forEach { l -> Chip(l.label, selected = location == l, onClick = { onLocation(l) }) }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            if (location == DownloadLocation.PICTURES) "Photos in Pictures/Photos, videos in Movies/Photos." else "Photos and videos in DCIM/Immich, next to the camera's.",
+            style = Type.Small, color = Palette.mutedInk,
+        )
+        Spacer(Modifier.height(14.dp))
+        Text("EDITED IN IMMICH", style = Type.Tiny, color = Palette.mutedInk)
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            EditedPreference.entries.forEach { p -> Chip(p.label, selected = edited == p, onClick = { onEdited(p) }) }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            when (edited) {
+                EditedPreference.ASK -> "Asks once per download whether to save the original or the edited version."
+                EditedPreference.ORIGINAL -> "Always the original file, as it was uploaded."
+                EditedPreference.EDITED -> "Immich's edited version when there is one, else the original."
+            },
+            style = Type.Small, color = Palette.mutedInk,
+        )
     }
 }
 

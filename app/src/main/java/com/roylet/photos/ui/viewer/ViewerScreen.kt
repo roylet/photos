@@ -128,6 +128,10 @@ import com.roylet.photos.ui.cast.MoreAction
 import com.roylet.photos.ui.cast.SlideshowSheet
 import com.roylet.photos.ui.cast.CastSignInHost
 import com.roylet.photos.ui.cast.ViewerMoreSheet
+import com.roylet.photos.download.DownloadAvailability
+import com.roylet.photos.download.Downloads
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import com.roylet.photos.ui.cast.stopCastingAction
 import com.roylet.photos.cast.RemotePlayback
 import com.roylet.photos.cast.SlideshowRunner
@@ -511,6 +515,19 @@ fun ViewerScreen(
                         if (tvName != null) "On $tvName, from this photo" else "Full screen, from this photo",
                     ) { moreSheet = false; slideshowSheet = true },
                 )
+                // Download to device (docs/SOURCES.md §12): only with Immich; greyed for what the phone already has.
+                if (Capability.DOWNLOAD_TO_DEVICE in caps) {
+                    val here = Downloads.availability(current) == DownloadAvailability.AlreadyOnDevice
+                    add(
+                        MoreAction(
+                            if (here) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                            "Download to device",
+                            if (here) Downloads.ALREADY_HERE else "Save a copy in this phone's gallery",
+                            enabled = !here,
+                            tag = "viewer-download",
+                        ) { moreSheet = false; current?.let { actions.download(listOf(it.id), timeline) } },
+                    )
+                }
                 // Archive lives here (it used to crowd the top bar, which now has share and ⋯).
                 if (Capability.ARCHIVE in caps) {
                     val archived = timeline.filter.visibility == com.roylet.photos.domain.timeline.Visibility.ARCHIVE

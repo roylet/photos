@@ -75,6 +75,9 @@ import com.roylet.photos.domain.source.Capability
 import com.roylet.photos.ui.sources.LocalCapabilities
 import com.roylet.photos.ui.sources.forIds
 import com.roylet.photos.ui.components.reducedMotion
+import com.roylet.photos.download.Downloads
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import kotlin.math.max
 import kotlin.math.min
 
@@ -138,6 +141,12 @@ class SelectionAction(
     val primary: Boolean = true,
     val fill: Color? = null,
     val content: (@Composable () -> Unit)? = null,
+    /** Always in the ⋯ menu, never a button of its own (e.g. "Download to device"). */
+    val overflowOnly: Boolean = false,
+    /** A disabled menu row stays visible, greyed, with [hint] saying why. */
+    val enabled: Boolean = true,
+    /** A second line under the label in the ⋯ menu. */
+    val hint: String? = null,
 )
 
 /** Which actions get a button of their own; the rest go into the overflow menu. */
@@ -180,10 +189,17 @@ fun SelectionTopBar(count: Int, onClose: () -> Unit, actions: List<SelectionActi
         val measurer = rememberTextMeasurer()
         val label = "$count selected"
         val textPx = remember(label, measurer) { measurer.measure(label, Type.Headline, maxLines = 1).size.width.toFloat() }
+        val bar = actions.filterNot { it.overflowOnly }
+        val menuOnly = actions.filter { it.overflowOnly }
         val plan = with(density) {
             val available = constraints.maxWidth - (BarButton + 12.dp + 8.dp).toPx() - textPx
-            remember(actions.map { it.primary }, available) {
-                planSelectionBar(actions.map { it.primary }, available, BarButton.toPx(), BarGap.toPx())
+            remember(bar.map { it.primary }, menuOnly.isNotEmpty(), available) {
+                val primary = bar.map { it.primary }
+                val plan = planSelectionBar(primary, available, BarButton.toPx(), BarGap.toPx())
+                // The ⋯ button is always there when something lives only in its menu: leave room for it
+                // (a plan that already dropped something has).
+                if (menuOnly.isEmpty() || plan.overflow.isNotEmpty()) plan
+                else planSelectionBar(primary, available - (BarButton + BarGap).toPx(), BarButton.toPx(), BarGap.toPx())
             }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -204,21 +220,22 @@ fun SelectionTopBar(count: Int, onClose: () -> Unit, actions: List<SelectionActi
             Spacer(Modifier.width(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(BarGap), verticalAlignment = Alignment.CenterVertically) {
                 plan.inline.forEach { i ->
-                    val a = actions[i]
+                    val a = bar[i]
                     key(a.label) {
                         a.content?.invoke() ?: SquareIconButton(a.icon, a.label, a.onClick, fill = a.fill ?: Palette.card)
                     }
                 }
-                if (plan.overflow.isNotEmpty()) SelectionOverflow(plan.overflow.map { actions[it] })
+                val overflow = plan.overflow.map { bar[it] } + menuOnly
+                if (overflow.isNotEmpty()) SelectionOverflow(overflow)
             }
         }
     }
 }
 
-/** The ⋯ button and its menu of the actions that didn't fit. */
+/** The ⋯ button and its menu of the actions that didn't fit, and those that only live there. */
 @Composable
-private fun SelectionOverflow(actions: List<SelectionAction>) {
-    var open by remember { mutableStateOf(false) }
+internal fun SelectionOverflow(actions: List<SelectionAction>, initiallyOpen: Boolean = false) {
+    var open by remember { mutableStateOf(initiallyOpen) }
     Box {
         SquareIconButton(Icons.Rounded.MoreHoriz, "More actions", { open = true })
         DropdownMenu(
@@ -230,10 +247,19 @@ private fun SelectionOverflow(actions: List<SelectionAction>) {
         ) {
             actions.forEach { a ->
                 DropdownMenuItem(
-                    text = { Text(a.label.uppercase(), style = Type.Label) },
+                    text = {
+                        androidx.compose.foundation.layout.Column {
+                            Text(a.label.uppercase(), style = Type.Label)
+                            if (a.hint != null) Text(a.hint, style = Type.Small, color = Palette.mutedInk)
+                        }
+                    },
                     leadingIcon = { Icon(a.icon, null) },
                     onClick = { open = false; a.onClick() },
-                    colors = MenuDefaults.itemColors(textColor = Palette.ink, leadingIconColor = Palette.ink),
+                    enabled = a.enabled,
+                    colors = MenuDefaults.itemColors(
+                        textColor = Palette.ink, leadingIconColor = Palette.ink,
+                        disabledTextColor = Palette.ink.copy(alpha = 0.45f), disabledLeadingIconColor = Palette.ink.copy(alpha = 0.45f),
+                    ),
                 )
             }
         }
@@ -282,6 +308,29 @@ fun defaultSelectionActions(
         if (Capability.TRASH in capabilities) {
             SelectionAction(Icons.Rounded.DeleteOutline, "Delete", { actions.delete(scope.ids, scope.timeline); scope.clear() })
         } else null,
+        // Download to device (docs/SOURCES.md §12): in ⋯ only, greyed when the phone has every one.
+        if (Capability.DOWNLOAD_TO_DEVICE in capabilities) downloadSelectionAction(scope, actions) else null,
+    )
+}
+
+/** "Download to device" for a selection: the items not on the phone yet; disabled with "Already on this device" when there are none. */
+@Composable
+internal fun downloadSelectionAction(scope: SelectionScope, actions: AssetActions): SelectionAction {
+    val snapshot = scope.timeline?.snapshot?.collectAsState()?.value
+    val fetch = remember(scope.ids, snapshot) { Downloads.toFetch(scope.ids, scope.timeline).size }
+    val n = scope.ids.size
+    return SelectionAction(
+        if (fetch == 0) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+        "Download to device",
+        { actions.download(scope.ids, scope.timeline); scope.clear() },
+        primary = false,
+        overflowOnly = true,
+        enabled = fetch > 0,
+        hint = when {
+            fetch == 0 -> Downloads.ALREADY_HERE
+            fetch < n -> "$fetch of $n aren't on this device"
+            else -> null
+        },
     )
 }
 
