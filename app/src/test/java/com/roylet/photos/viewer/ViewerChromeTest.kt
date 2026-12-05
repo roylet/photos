@@ -3,6 +3,10 @@ package com.roylet.photos.viewer
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -69,6 +73,38 @@ class ViewerChromeTest {
         compose.onNodeWithTag("viewer-video-$id").performClick()
         compose.waitForIdle()
         assertChrome(shown = false)
+    }
+
+    @Test fun portraitHasFilmstripAndActionBar() {
+        open { it.isImage && !it.isLivePhoto }
+        compose.onNodeWithTag("viewer-filmstrip").assertExists()
+        compose.onNodeWithTag("viewer-actions").assertExists()
+        compose.onNodeWithTag("viewer-compact-bar").assertDoesNotExist()
+    }
+
+    /** Phone landscape: one overlaid row of actions; no filmstrip, no bottom action bar. */
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
+    fun compactHeightPutsEveryActionInOneTopRow() {
+        open { it.isImage && !it.isLivePhoto }
+        compose.onNodeWithTag("viewer-compact-bar").assertExists()
+        compose.onNodeWithTag("viewer-filmstrip").assertDoesNotExist()
+        compose.onNodeWithTag("viewer-actions").assertDoesNotExist()
+        val inRow = hasAnyAncestor(hasTestTag("viewer-compact-bar"))
+        compose.onNode(hasText("EDIT") and inRow, useUnmergedTree = true).assertExists()
+        listOf("Back", "Share", "Delete", "More", "Favourite").forEach {
+            compose.onNode(hasContentDescription(it) and inRow, useUnmergedTree = true).assertExists()
+        }
+    }
+
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
+    fun compactHeightVideoKeepsTheDefaultsAndTheSlimControls() {
+        val id = open { it.isVideo }
+        compose.onNodeWithTag("viewer-compact-bar").assertDoesNotExist()
+        compose.onNodeWithTag("viewer-video-$id").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("viewer-compact-bar").assertExists()
+        compose.onNodeWithTag("viewer-filmstrip").assertDoesNotExist()
+        compose.onNodeWithTag("video-seekbar", useUnmergedTree = true).assertExists()
     }
 
     @Test fun moreMenuHoldsInfo() {

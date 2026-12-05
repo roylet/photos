@@ -47,27 +47,27 @@ fun DarkPanel(modifier: Modifier = Modifier, contentPadding: PaddingValues = Pad
 }
 
 @Composable
-fun DarkIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier, active: Boolean = false, enabled: Boolean = true) {
+fun DarkIconButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit, modifier: Modifier = Modifier, active: Boolean = false, enabled: Boolean = true, size: Dp = 44.dp) {
     Pressable(
         onClick, modifier,
         fill = if (active) BrutalDark.Orange else BrutalDark.Panel,
         shadow = 3.dp, enabled = enabled, border = BrutalDark.Line, shadowColor = BrutalDark.Shadow, disabledBlend = BrutalDark.Canvas,
     ) {
-        Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription, tint = (if (active) Brutal.Ink else BrutalDark.Text).copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(22.dp))
+        Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription, tint = (if (active) Brutal.Ink else BrutalDark.Text).copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(size / 2))
         }
     }
 }
 
 @Composable
-fun DarkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = true, icon: ImageVector? = null, enabled: Boolean = true) {
+fun DarkButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, primary: Boolean = true, icon: ImageVector? = null, enabled: Boolean = true, height: Dp = 44.dp) {
     val ink = if (primary) Brutal.Ink else BrutalDark.Text
     Pressable(
         onClick, modifier,
         fill = if (primary) BrutalDark.Orange else BrutalDark.Panel,
         enabled = enabled, border = BrutalDark.Line, shadowColor = BrutalDark.Shadow, disabledBlend = BrutalDark.Canvas,
     ) {
-        Row(Modifier.padding(horizontal = 16.dp).height(44.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        Row(Modifier.padding(horizontal = if (height < 44.dp) 12.dp else 16.dp).height(height), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
             if (icon != null) {
                 Icon(icon, null, tint = ink, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))

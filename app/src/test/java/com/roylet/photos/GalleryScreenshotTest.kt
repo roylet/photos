@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -234,6 +235,66 @@ class GalleryScreenshotTest {
         val strip = VideoFrameCache.obtain(asset.id, asset.durationMs!!)!!
         FakeGallery.videoFrames(asset, strip.count).forEachIndexed { i, b -> strip.frames[i] = b.asImageBitmap() }
         shoot("gallery-08-viewer-video-scrub", dark = true, before = {
+            tapVideo(asset.id)
+            compose.onNodeWithTag("video-seekbar", useUnmergedTree = true).performTouchInput {
+                down(Offset(width * 0.15f, centerY))
+                moveTo(Offset(width * 0.45f, centerY))
+                moveTo(Offset(width * 0.62f, centerY))
+            }
+        }) { ViewerScreen(repo, startIndex = index, onBack = {}, onEdit = {}) }
+        VideoFrameCache.clear()
+    }
+
+    /** Phone landscape (compact height): the photo full-bleed, one row of actions over a top scrim. */
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
+    fun viewerLandscape() {
+        val repo = FakeGallery.repository(loadAll = true)
+        val index = landscapeIndex(repo)
+        shoot("gallery-13-viewer-landscape", dark = true) {
+            ViewerScreen(repo, startIndex = index, onBack = {}, onEdit = {}, modifier = Modifier.background(BrutalDark.Canvas))
+        }
+    }
+
+    /** Phone landscape, a video with the chrome: top row, the slim control bar over a bottom scrim. */
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
+    fun viewerLandscapeVideoControls() {
+        val repo = FakeGallery.repository(loadAll = true)
+        val index = videoIndex(repo)
+        val id = repo.snapshot.value.assetAt(index)!!.id
+        shoot("gallery-14-viewer-landscape-video-controls", dark = true, before = { tapVideo(id) }) {
+            ViewerScreen(repo, startIndex = index, onBack = {}, onEdit = {})
+        }
+    }
+
+    /** Phone landscape, a video as it opens: nothing but the video. */
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
+    fun viewerLandscapeVideo() {
+        val repo = FakeGallery.repository(loadAll = true)
+        val index = videoIndex(repo)
+        shoot("gallery-15-viewer-landscape-video", dark = true) { ViewerScreen(repo, startIndex = index, onBack = {}, onEdit = {}) }
+    }
+
+    /** Phone landscape: the ⋯ sheet. */
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
+    fun viewerLandscapeMore() {
+        val repo = FakeGallery.repository(loadAll = true)
+        val index = landscapeIndex(repo)
+        shoot("gallery-16-viewer-landscape-more", dark = true, before = {
+            compose.onNodeWithContentDescription("More").performClick()
+        }) {
+            ViewerScreen(repo, startIndex = index, onBack = {}, onEdit = {}, modifier = Modifier.background(BrutalDark.Canvas))
+        }
+    }
+
+    /** Phone landscape, mid-scrub: the preview bubble above the slim bar. */
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
+    fun viewerLandscapeVideoScrubbing() {
+        val repo = FakeGallery.repository(loadAll = true)
+        val index = videoIndex(repo)
+        val asset = repo.snapshot.value.assetAt(index)!!
+        val strip = VideoFrameCache.obtain(asset.id, asset.durationMs!!)!!
+        FakeGallery.videoFrames(asset, strip.count).forEachIndexed { i, b -> strip.frames[i] = b.asImageBitmap() }
+        shoot("gallery-17-viewer-landscape-video-scrub", dark = true, before = {
             tapVideo(asset.id)
             compose.onNodeWithTag("video-seekbar", useUnmergedTree = true).performTouchInput {
                 down(Offset(width * 0.15f, centerY))

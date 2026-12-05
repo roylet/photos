@@ -159,6 +159,21 @@ class CastScreenshotTest {
         }
     }
 
+    /** Phone landscape, casting a video: the lit cast button in the one-row chrome, the remote in one slim row. */
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xhdpi")
+    fun viewerCastingVideoLandscape() {
+        val repo = FakeGallery.repository(loadAll = true)
+        val device = FakeCastDevice(CastAvailability.Connected).apply { connect() }
+        val cast = fakeCastController(scope, device)
+        shoot("cast-13-viewer-remote-landscape", cast, dark = true, before = {
+            cast.dismissNotice()
+            device.seekTo(47_000)
+            device.setVolume(0.6f)
+        }) {
+            ViewerScreen(repo, startIndex = videoIndex(repo), onBack = {}, onEdit = {}, modifier = Modifier.background(BrutalDark.Canvas))
+        }
+    }
+
     @Test fun viewerMenu() = viewerMenu("cast-11-viewer-menu", dark = false)
 
     @Test fun viewerMenuDark() = viewerMenu("cast-11-viewer-menu-dark", dark = true)
