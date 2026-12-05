@@ -623,3 +623,116 @@ Chromecast to Google's **Default Media Receiver** (`CC1AD845`), modelled on Immi
 - The Default Media Receiver with photo items, `sessionKey` URLs from photos.royle.au, and HEVC
   on the user's Chromecast model.
 - The relay across real Wi-Fi (client isolation, VPNs), and with the app in the background.
+
+## 12. Download to device (`download/`, `ui/download/`)
+
+Immich items, photos and videos, copied into the phone's gallery: a real MediaStore file that
+other apps see, recorded as the Immich asset's phone copy.
+
+### Where it shows
+
+- `Capability.DOWNLOAD_TO_DEVICE`: in `Capabilities.Immich` (so in the merged set with a server),
+  never in `Capabilities.Local`. Without Immich the action doesn't exist.
+- Viewer ⋯ (`ViewerMoreSheet`): "Download to device", tag `viewer-download`. Greyed with
+  "Already on this device" for phone items and merged (Both) ones (`Downloads.availability`).
+- Selection bar ⋯: `SelectionAction(overflowOnly = true)` always sits in the menu, never as a
+  button. Greyed with "Already on this device" when the phone has every selected item; "3 of 6
+  aren't on this device" when only some need it. Only the missing ones are fetched
+  (`Downloads.toFetch`: a merged item's `remoteRef`, a bare Immich id; never `local:` ids).
+- `AssetActions.download(ids, timeline)` → `LibraryActions` → `DownloadRequests.request(remoteIds)`
+  (`container.downloads`).
+
+### Flow (`DownloadManager`, `DownloadWorker`, `DownloadEngine`)
+
+1. **Original or edited?** With Settings → Downloads → "Edited in Immich" on Ask (the default),
+   the manager asks Immich (`GET /assets/{id}`, 8 at a time) which items have `isEdited`; if any
+   do, `DownloadSheet.Choose` asks once for the whole batch. Original / Edited skip the question.
+2. A `DownloadJob` (ids, version, location, and progress: `done`, `skipped`, `failed`) is written
+   to `files/downloads/<id>.json` and queued as the unique work `download` (APPEND_OR_REPLACE, so
+   batches run one after another; CONNECTED network; exponential backoff from 30 s, 6 attempts).
+3. `DownloadWorker` runs in the foreground (dataSync) with "Downloading 3 of 12", the file name,
+   a bar and Cancel (`DownloadActionReceiver`); a refused foreground start runs as normal work.
+   The in-app progress sheet (`DownloadSheets`) shows the same, with HIDE and CANCEL.
+4. `DownloadEngine`, per item not done yet:
+   - `GET /assets/{id}`; **skip** when the phone already has it: a confirmed `immich_match` row at
+     the item's current generation (not trashed), or a live index row with the same SHA-1
+     (`MediaDao.liveBySha1`). A tentative guess doesn't count.
+   - **Free space**: at least 64 MB before starting, and the asset's size (then its Content-Length)
+     plus 64 MB before each file; otherwise the job ends with `NoSpace`.
+   - `GET /assets/{id}/original` (`?edited=true` for an edited asset when the job asked for edits)
+     through `ImmichApi` on the shared client, so LAN/public routing and the key guard apply.
+   - `AndroidDownloadSink.insertPending`: DISPLAY_NAME = the original file name (its extension
+     follows the served type for an edited rendition, e.g. `IMG_1.HEIC` → `IMG_1.jpg`), MIME_TYPE,
+     RELATIVE_PATH (`Pictures/Photos/` or `Movies/Photos/`; `DCIM/Immich/` for both), DATE_TAKEN
+     from EXIF DateTimeOriginal else `fileCreatedAt`, DATE_MODIFIED from `fileModifiedAt`, and
+     IS_PENDING = 1. A name clash is MediaStore's to resolve ("IMG_1 (1).jpg"). A folder MediaStore
+     refuses for the type falls back to the Pictures/Movies one.
+   - The bytes are streamed (256 KB buffers) into the item while SHA-1 is computed: a byte copy, so
+     the file's own EXIF is untouched.
+   - **Verify**: bytes received = Content-Length, the stored size = bytes received, and for
+     originals SHA-1 = Immich's checksum. Any failure, a cancel or a stop deletes the pending row.
+   - IS_PENDING = 0, then **register** (`IndexDownloadRegistry`): `MediaIndexer.indexOne(id)` reads
+     the one row (`MediaStoreReader.row`) into the index at once, `setSha1` at its generation, and a
+     confirmed `immich_match` row (localId, generation, remote id). The engine then calls
+     `onRegistered` (throttled to every 1.5 s and at the end): `matcher.noteUploaded()` and
+     `onDeviceChanged`, so the merged timeline shows the item as Both straight away. An edited
+     rendition is registered as that asset's copy too (its SHA-1 differs from Immich's, so only the
+     cache knows the pair).
+   - Checkpoint (`done[immichId] = mediaStoreId`) after each item.
+   - Errors: IO, 408/429/5xx and short or corrupt downloads retry in place (3 times: 2, 4, 8 s);
+     still failing, the run returns `Retry` and WorkManager resumes later at the first item not
+     done. A download that keeps failing its size or checksum check is marked failed. 401/403 end
+     the job (`AuthFailed`); 404 and other 4xx mark the item failed and go on.
+5. At the end the index syncs once more (`indexer.requestSync(0)`) and `DownloadHost` (AppNav)
+   shows the snackbar: "Downloaded 12 items to Pictures/Photos" (Movies/Photos when they were all
+   videos) with VIEW, which opens `album/folder:<BUCKET_ID>` of the first new file. Errors:
+   "Not enough space on this phone: needs 1.2 GB, 300 MB free", "Download stopped: …", and
+   "Download cancelled · 3 items saved".
+
+### Permissions
+
+- None on Android 10+: an app may insert into its own MediaStore items without READ/WRITE media
+  permissions, and with partial access ("Select photos") it still sees the files it created, so
+  `indexOne` finds them. With no media access at all the index is empty (§8): the file is saved,
+  but nothing is registered (there's no index to pair it in, and backup can't run either).
+- Android 10 (API 29): RELATIVE_PATH and IS_PENDING exist; `indexOne` reads the row without a
+  full sync (Android 10 has no generations, so a full sync per file would be slow).
+
+### Backup
+
+Backup only queues items without a confirmed `immich_match` row at their generation (§10), so a
+download, registered at once, is never uploaded, even in a folder backup covers. If MediaStore
+later changes the file's generation (a rescan), the hashing job rehashes it and `bulk-upload-check`
+confirms an original again; an edited rendition would then be unknown to Immich and could be
+backed up as a new asset if its folder is selected.
+
+### Settings (`UiPrefs`)
+
+- "Download location": `DownloadLocation.PICTURES` (Pictures/Photos + Movies/Photos, default) or
+  `DCIM_IMMICH` (DCIM/Immich).
+- "Edited in Immich": `EditedPreference.ASK` (default), `ORIGINAL`, `EDITED`.
+- Shown under Settings → Downloads only with a server.
+
+### Tests
+
+- `download/DownloadEngineTest` (MockWebServer + `FakeDownloadSink` + Room): insert values
+  (`AndroidDownloadSink.contentValues`), the pending → publish order, DCIM/Movies paths, short
+  writes and cut connections (pending row deleted), checksum mismatches, free space, skip by match
+  cache and by SHA-1 (not by a guess), retry then resume, stop mid-file, 404 and 401, original vs
+  `edited=true`, the match-cache registration (and the matcher pairing it without asking Immich),
+  and backup finding nothing to upload.
+- `download/DownloadManagerTest`: the question once per batch, the preference, cancel, the
+  snackbar wording.
+- Screenshots: `download/DownloadScreenshotTest` (`download-*.png`, light and dark): the viewer's
+  ⋯, the selection ⋯ (and its "Already on this device" row), the version question, the progress
+  sheet, the snackbar and Settings → Downloads.
+
+### Needs a device
+
+- MediaStore inserts on Android 10 and 14 (partial access), name de-duplication, and that
+  DATE_TAKEN / DATE_MODIFIED survive the media scanner.
+- Whether publishing or a later scan bumps GENERATION_MODIFIED after registration (the cached pair
+  would then be redone by the hashing job).
+- The foreground notification and its Cancel, multi-GB videos over LAN and public, the switch
+  mid-download, and free-space figures with an SD card.
+- Immich's `edited=true` rendition types (JPEG for edited HEICs?) and `isEdited` on videos.
