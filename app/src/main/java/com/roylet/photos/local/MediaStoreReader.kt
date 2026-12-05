@@ -64,6 +64,9 @@ interface MediaStoreReader {
 
     /** The `_ID`s of every image and video (trashed included), for spotting deletions. */
     fun ids(): LongArray
+
+    /** One published image or video, or null when it's gone or can't be seen (downloads index their new file at once). */
+    fun row(id: Long): MediaRow? = null
 }
 
 /** The content URI of a MediaStore item (the Images or Video collection: MediaStore's write requests need those). */
@@ -111,6 +114,17 @@ class AndroidMediaStoreReader(private val context: Context) : MediaStoreReader {
     }
 
     private fun collection(volume: String?): Uri = MediaStore.Files.getContentUri(volume ?: MediaStore.VOLUME_EXTERNAL)
+
+    override fun row(id: Long): MediaRow? {
+        val args = args(null).apply {
+            val where = getString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION)
+            putString(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION, "($where) AND ${MediaColumns._ID} = ?")
+            putStringArray(android.content.ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, arrayOf(id.toString()))
+        }
+        return runCatching {
+            resolver.query(collection(null), projection, args, null)?.use { c -> if (c.moveToFirst()) Columns(c).read(c) else null }
+        }.getOrNull()
+    }
 
     override suspend fun rows(volume: String?, sinceGeneration: Long?, batch: Int, onBatch: suspend (List<MediaRow>) -> Unit) {
         val cursor = resolver.query(collection(volume), projection, args(sinceGeneration), null) ?: return

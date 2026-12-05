@@ -219,6 +219,10 @@ interface MediaDao {
     @Query("SELECT id, generation, sha1 FROM media WHERE id IN (:ids) AND sha1 IS NOT NULL AND sha1Generation = generation")
     suspend fun sha1Of(ids: List<Long>): List<IdSha1>
 
+    /** A live item whose current SHA-1 is [sha1] (lower-case hex), if any: "already on this phone" for downloads. */
+    @Query("SELECT id FROM media WHERE sha1 = :sha1 AND sha1Generation = generation AND trashed = 0 LIMIT 1")
+    suspend fun liveBySha1(sha1: String): Long?
+
     /* ---- Meta ---- */
 
     @Query("SELECT value FROM index_meta WHERE `key` = :key")

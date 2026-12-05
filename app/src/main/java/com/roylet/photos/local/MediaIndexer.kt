@@ -148,6 +148,18 @@ class MediaIndexer(
         }
     }
 
+    /**
+     * Indexes one item right away (a download the app just published), without a full pass:
+     * the next sync finds the same row and writes nothing. Null without access or when MediaStore
+     * doesn't list it.
+     */
+    suspend fun indexOne(id: Long): MediaEntity? = mutex.withLock {
+        if (access() == MediaAccess.Denied) return null
+        val row = reader.row(id) ?: return null
+        write(listOf(row), zone(), if (reader.hasGenerations) null else legacyFavorites().toHashSet())
+        dao.byId(id)
+    }
+
     private suspend fun syncLocked(force: Boolean): SyncResult {
         val level = access()
         if (level == MediaAccess.Denied) {
