@@ -42,6 +42,8 @@ class FakeMediaStore(var hasGenerationsFlag: Boolean = true) : MediaStoreReader 
 
     override fun ids(): LongArray { idQueries++; return rows.keys.toLongArray() }
 
+    override fun row(id: Long): MediaRow? = rows[id]
+
     companion object {
         /** UTC millis of a wall-clock time in UTC. */
         fun utc(y: Int, mo: Int, d: Int, h: Int = 12, mi: Int = 0): Long = LocalDateTime.of(y, mo, d, h, mi).toInstant(ZoneOffset.UTC).toEpochMilli()
