@@ -93,6 +93,8 @@ import com.roylet.photos.ui.viewer.ViewerScreen
 import com.roylet.photos.ui.viewer.LocalViewer
 import com.roylet.photos.ui.viewer.ViewerController
 import com.roylet.photos.ui.viewer.ViewerOverlay
+import com.roylet.photos.ui.viewer.isCompactViewerHeight
+import androidx.compose.ui.platform.LocalConfiguration
 import com.roylet.photos.ui.library.LibraryScreen
 import com.roylet.photos.ui.memories.MemoriesCarousel
 import com.roylet.photos.ui.memories.MemoryStoryScreen
@@ -308,7 +310,14 @@ fun AppNav(container: AppContainer, nav: NavHostController = rememberNavControll
                     .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(
                         start = 16.dp, end = 16.dp,
-                        bottom = (if (route == Routes.VIEWER || viewer.open) 150.dp else if (showBar && !wide) 84.dp else 16.dp) +
+                        bottom = (
+                            when {
+                                // In compact height the viewer has no action bar, only the video controls' slim row.
+                                route == Routes.VIEWER || viewer.open -> if (isCompactViewerHeight(LocalConfiguration.current.screenHeightDp.dp)) 84.dp else 150.dp
+                                showBar && !wide -> 84.dp
+                                else -> 16.dp
+                            }
+                            ) +
                             (if (castState.casting && showBar && !viewer.open) 66.dp else 0.dp),
                     ),
             )

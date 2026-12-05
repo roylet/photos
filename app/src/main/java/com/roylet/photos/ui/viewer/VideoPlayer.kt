@@ -76,7 +76,7 @@ import okhttp3.OkHttpClient
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun rememberPlayer(url: String?, autoPlay: Boolean = true, loop: Boolean = false): ExoPlayer? {
+fun rememberPlayer(url: String?, autoPlay: Boolean = true, loop: Boolean = false, startAtMs: Long = 0L): ExoPlayer? {
     if (url == null || LocalInspectionMode.current) return null
     val context = LocalContext.current
     val client = LocalMediaHttpClient.current ?: remember { OkHttpClient() }
@@ -89,6 +89,7 @@ fun rememberPlayer(url: String?, autoPlay: Boolean = true, loop: Boolean = false
                 setMediaItem(MediaItem.fromUri(url))
                 repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                 playWhenReady = autoPlay
+                if (startAtMs > 0) seekTo(startAtMs)
                 prepare()
             }
     }
@@ -227,6 +228,8 @@ fun VideoControls(
     aspect: Float = 16f / 9f,
     scrub: ScrubController = remember { ScrubController() },
     onBarTouched: () -> Unit = {},
+    /** Compact height: one slim (56dp) row with smaller buttons. */
+    compact: Boolean = false,
 ) {
     val haptics = LocalHapticFeedback.current
     val holder = remember { CoordsHolder() }
@@ -248,8 +251,10 @@ fun VideoControls(
             strip = frames,
             aspect = aspect,
         )
+        val button = if (compact) CompactButton else 44.dp
         Row(
-            Modifier.fillMaxWidth().brutalDark(shadow = 3.dp).padding(horizontal = 8.dp, vertical = 8.dp),
+            Modifier.fillMaxWidth().brutalDark(shadow = 3.dp)
+                .then(if (compact) Modifier.height(56.dp).padding(horizontal = 6.dp) else Modifier.padding(horizontal = 8.dp, vertical = 8.dp)),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DarkIconButton(
@@ -261,6 +266,7 @@ fun VideoControls(
                     if (player.isPlaying) player.pause() else player.play()
                 },
                 active = !playback.playing,
+                size = button,
             )
             Spacer(Modifier.width(10.dp))
             val position = scrub.fraction?.let { scrubPositionMs(it, duration) } ?: playback.position
@@ -281,6 +287,7 @@ fun VideoControls(
                 if (playback.muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
                 if (playback.muted) "Unmute" else "Mute",
                 onClick = { player?.let { it.volume = if (it.volume == 0f) 1f else 0f; playback.muted = it.volume == 0f } },
+                size = button,
             )
         }
     }

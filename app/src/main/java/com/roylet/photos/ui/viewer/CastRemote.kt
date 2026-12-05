@@ -82,6 +82,7 @@ internal fun CastVideoPage(
     chrome: Boolean,
     actions: CastRemoteActions,
     onTap: () -> Unit,
+    compact: Boolean = false,
 ) {
     BoxWithConstraints(
         Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onTap).testTag("cast-remote-${asset.id}"),
@@ -122,7 +123,19 @@ internal fun CastVideoPage(
         // it just drops into the space the action bar and filmstrip leave.
         val reduced = reducedMotion()
         val bottom by animateDpAsState(if (chrome) 150.dp else 24.dp, if (reduced) snap() else tween(200), label = "remote")
-        AnimatedVisibility(isCurrent, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+        if (compact) {
+            // Compact height: one slim row pinned near the bottom (there's no action bar to clear).
+            AnimatedVisibility(isCurrent, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                    BottomScrim()
+                    CompactCastRemoteControls(
+                        state, onTv, actions,
+                        Modifier.windowInsetsPadding(compactGestureSafeArea).padding(start = 12.dp, end = 12.dp, top = 24.dp, bottom = 10.dp).fillMaxWidth(),
+                        fallbackDurationMs = asset.durationMs ?: 0,
+                    )
+                }
+            }
+        } else AnimatedVisibility(isCurrent, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
             CastRemoteControls(
                 state, onTv, actions,
                 Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(start = 12.dp, end = 12.dp, bottom = bottom).fillMaxWidth(),
@@ -183,5 +196,55 @@ internal fun CastRemoteControls(state: CastState, onTv: Boolean, actions: CastRe
             Spacer(Modifier.width(12.dp))
             DarkButton("Stop casting", actions.stop, primary = false)
         }
+    }
+}
+
+/** [CastRemoteControls] in one slim (56dp) row for compact height: play, time, seek, volume, STOP. */
+@Composable
+internal fun CompactCastRemoteControls(state: CastState, onTv: Boolean, actions: CastRemoteActions, modifier: Modifier = Modifier, fallbackDurationMs: Long = 0) {
+    val duration = state.playback.durationMs.takeIf { it > 0 } ?: fallbackDurationMs
+    var scrub by remember { mutableStateOf<Float?>(null) }
+    var volume by remember { mutableStateOf<Float?>(null) }
+    Row(
+        modifier.testTag("cast-remote-controls").brutalDark(shadow = 3.dp).height(56.dp).padding(horizontal = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val playing = onTv && state.playback.playing
+        DarkIconButton(
+            if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+            if (playing) "Pause on TV" else "Play on TV",
+            onClick = actions.togglePlay,
+            active = !playing,
+            enabled = onTv,
+            size = CompactButton,
+        )
+        Spacer(Modifier.width(10.dp))
+        val position = scrub?.let { scrubPositionMs(it, duration) } ?: if (onTv) state.playback.positionMs else 0
+        Text(clock(position), style = Type.Label, color = if (scrub != null) BrutalDark.Orange else BrutalDark.Text)
+        Spacer(Modifier.width(10.dp))
+        SeekBar(
+            fraction = scrub ?: if (duration > 0 && onTv) state.playback.positionMs.toFloat() / duration else 0f,
+            onStart = { f -> if (onTv) scrub = f },
+            onMove = { f -> if (scrub != null) scrub = f },
+            onEnd = { scrub?.let { actions.seekTo(scrubPositionMs(it, duration)) }; scrub = null },
+            active = scrub != null,
+            modifier = Modifier.weight(1f).testTag("cast-seekbar"),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(clock(duration), style = Type.Label, color = BrutalDark.MutedText)
+        Spacer(Modifier.width(14.dp))
+        val v = volume ?: state.playback.volume
+        Icon(if (v < 0.5f) Icons.AutoMirrored.Rounded.VolumeDown else Icons.AutoMirrored.Rounded.VolumeUp, "TV volume", tint = BrutalDark.Text, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        SeekBar(
+            fraction = v,
+            onStart = { f -> volume = f; actions.setVolume(f) },
+            onMove = { f -> if (volume?.let { kotlin.math.abs(it - f) > 0.02f } != false) { volume = f; actions.setVolume(f) } },
+            onEnd = { volume?.let(actions.setVolume); volume = null },
+            active = volume != null,
+            modifier = Modifier.width(96.dp).testTag("cast-volume"),
+        )
+        Spacer(Modifier.width(12.dp))
+        DarkButton("Stop", actions.stop, primary = false, height = CompactButton)
     }
 }

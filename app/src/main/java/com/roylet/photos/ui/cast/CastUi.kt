@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.cast.MediaRouteButton
 import androidx.mediarouter.app.MediaRouteChooserDialog
@@ -95,7 +96,7 @@ fun rememberCastState(): CastState {
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun CastButton(dark: Boolean, modifier: Modifier = Modifier) {
+fun CastButton(dark: Boolean, modifier: Modifier = Modifier, size: Dp? = null) {
     val state = rememberCastState()
     val connected = state.casting
     val fill = when {
@@ -109,13 +110,13 @@ fun CastButton(dark: Boolean, modifier: Modifier = Modifier) {
         else -> Palette.ink
     }
     val frame = if (dark) Modifier.brutalDark(fill, shadow = 3.dp) else Modifier.brutal(fill, shadow = 3.dp)
-    val side = if (dark) 44.dp else 40.dp
+    val side = size ?: if (dark) 44.dp else 40.dp
     Box(modifier.then(frame).size(side).testTag("cast-button"), contentAlignment = Alignment.Center) {
         if (LocalInspectionMode.current || !state.supported) {
             Icon(
                 if (connected) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
                 if (connected) "Casting" else "Cast",
-                tint = ink, modifier = Modifier.size(if (dark) 22.dp else 20.dp),
+                tint = ink, modifier = Modifier.size(if (dark) side / 2 else 20.dp),
             )
         } else {
             CompositionLocalProvider(LocalContentColor provides ink, LocalMinimumInteractiveComponentSize provides 0.dp) {

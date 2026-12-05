@@ -27,6 +27,24 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -174,6 +192,11 @@ import kotlin.math.abs
  * (full-bleed playback; a tap brings it back and it hides again after [CHROME_AUTO_HIDE_MS] of
  * playback without a touch; paused, it stays). Paging onto a video hides it, paging from a video
  * back to a photo shows it. While casting, a video page is a remote, so it's treated as a photo.
+ * With the chrome hidden the system bars hide too (swipe to peek); they come back with it.
+ *
+ * Compact height (below [CompactViewerHeight], e.g. a phone in landscape): the media stays
+ * full-bleed and the chrome only overlays it on scrims: one top row with every action (no
+ * filmstrip, no bottom bar) and a slim video control row near the bottom.
  *
  * @param startIndex global timeline index to open at; [startId] corrects it if the timeline shifted.
  * @param onIndexChange reports the current index (so the grid can scroll to it for the return transition).
@@ -327,6 +350,8 @@ fun ViewerScreen(
         },
     ) {
         val heightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
+        // Phone landscape and other short windows: full-bleed media under one overlaid row of actions.
+        val compact = isCompactViewerHeight(maxHeight)
         val dismiss = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
         val progress = (dismiss.value.y / heightPx).coerceIn(0f, 1f)
         val dismissThreshold = with(LocalDensity.current) { 1100.dp.toPx() }
@@ -409,12 +434,13 @@ fun ViewerScreen(
                 } else {
                     val isCurrent = page == pager.settledPage
                     if (asset.isVideo && casting) {
-                        CastVideoPage(asset, urls, castState, isCurrent, chrome, castActions, onTap = { chrome = !chrome })
+                        CastVideoPage(asset, urls, castState, isCurrent, chrome, castActions, onTap = { chrome = !chrome }, compact = compact)
                         if (isCurrent) LaunchedEffect(page) { loadedPage = page }
                     } else if (asset.isVideo) {
                         VideoPage(
                             asset, urls, isCurrent, chrome, scrub, onTap = { chrome = !chrome },
                             onPlaying = { if (isCurrent) videoPlaying = it },
+                            compact = compact,
                         )
                         if (isCurrent) LaunchedEffect(page) { loadedPage = page }
                     } else {
@@ -440,42 +466,66 @@ fun ViewerScreen(
         val exit = if (reduced) fadeOut(snap()) else fadeOut(tween(140)) + slideOutVertically(tween(180)) { -it / 2 }
         // Only what this asset's sources can do (e.g. no archive for a photo that's only on the phone).
         val caps = assetCapabilities(current)
+        val onFavorite = {
+            current?.let { a ->
+                val fav = !a.isFavorite
+                if (fav) haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
+                actions.favorite(listOf(a.id), fav, timeline)
+            }
+            Unit
+        }
+        val onAddToAlbum = { current?.let { actions.addToAlbum(listOf(it.id), timeline) }; Unit }
+        val onEditCurrent = { current?.let { if (it.isVideo) onEditVideo(it.id) else onEdit(it.id) }; Unit }
+        val onDelete = { current?.let { actions.delete(listOf(it.id), timeline) }; Unit }
+        val onShare = { current?.let { actions.share(listOf(it.id), timeline) }; Unit }
         Column(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = chromeAlpha }) {
             AnimatedVisibility(chrome && !info, enter = enter, exit = exit) {
-                TopBar(
-                    current, onBack, liveActive = liveFor != null && liveFor == current?.id, onLive = { current?.let { liveFor = it.id } },
-                    casting = casting,
-                    onShare = { current?.let { actions.share(listOf(it.id), timeline) } },
-                    onMore = { moreSheet = true },
-                )
+                if (compact) {
+                    CompactTopBar(
+                        current, caps, onBack,
+                        liveActive = liveFor != null && liveFor == current?.id, onLive = { current?.let { liveFor = it.id } },
+                        casting = casting,
+                        onFavorite = onFavorite, onAddToAlbum = onAddToAlbum, onShare = onShare,
+                        onEdit = onEditCurrent, onDelete = onDelete, onMore = { moreSheet = true },
+                    )
+                } else {
+                    TopBar(
+                        current, onBack, liveActive = liveFor != null && liveFor == current?.id, onLive = { current?.let { liveFor = it.id } },
+                        casting = casting,
+                        onShare = onShare,
+                        onMore = { moreSheet = true },
+                    )
+                }
             }
             if (casting && !info) {
                 CastingBanner(
                     castState,
                     onStop = { cast?.stop() },
                     onDismissNote = { if (castState.error != null) cast?.dismissError() else cast?.dismissNotice() },
-                    modifier = if (chrome) Modifier else Modifier.windowInsetsPadding(WindowInsets.statusBars),
+                    modifier = when {
+                        compact -> Modifier.windowInsetsPadding(compactSafeArea.only(if (chrome) WindowInsetsSides.Horizontal else WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                        chrome -> Modifier
+                        else -> Modifier.windowInsetsPadding(WindowInsets.statusBars)
+                    },
                 )
             }
         }
-        val enterB = if (reduced) fadeIn(snap()) else fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 2 }
-        val exitB = if (reduced) fadeOut(snap()) else fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 2 }
-        AnimatedVisibility(chrome && !info, Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = chromeAlpha }, enter = enterB, exit = exitB) {
-            Column(Modifier.fillMaxWidth()) {
-                Filmstrip(pager, timeline, urls)
-                ActionBar(
-                    asset = current,
-                    caps = caps,
-                    onFavorite = {
-                        val a = current ?: return@ActionBar
-                        val fav = !a.isFavorite
-                        if (fav) haptics.performHapticFeedback(HapticFeedbackType.ToggleOn)
-                        actions.favorite(listOf(a.id), fav, timeline)
-                    },
-                    onAddToAlbum = { current?.let { actions.addToAlbum(listOf(it.id), timeline) } },
-                    onEdit = { current?.let { if (it.isVideo) onEditVideo(it.id) else onEdit(it.id) } },
-                    onDelete = { current?.let { actions.delete(listOf(it.id), timeline) } },
-                )
+        // Compact height: no filmstrip and no action bar (their actions are in the top row).
+        if (!compact) {
+            val enterB = if (reduced) fadeIn(snap()) else fadeIn(tween(160)) + slideInVertically(tween(200)) { it / 2 }
+            val exitB = if (reduced) fadeOut(snap()) else fadeOut(tween(140)) + slideOutVertically(tween(180)) { it / 2 }
+            AnimatedVisibility(chrome && !info, Modifier.align(Alignment.BottomCenter).graphicsLayer { alpha = chromeAlpha }, enter = enterB, exit = exitB) {
+                Column(Modifier.fillMaxWidth()) {
+                    Filmstrip(pager, timeline, urls)
+                    ActionBar(
+                        asset = current,
+                        caps = caps,
+                        onFavorite = onFavorite,
+                        onAddToAlbum = onAddToAlbum,
+                        onEdit = onEditCurrent,
+                        onDelete = onDelete,
+                    )
+                }
             }
         }
 
@@ -569,7 +619,7 @@ fun ViewerScreen(
 private fun SystemBars(visible: Boolean) {
     val view = LocalView.current
     if (LocalInspectionMode.current) return
-    val window = (view.context as? Activity)?.window ?: return
+    val window = (LocalActivity.current ?: view.context as? Activity)?.window ?: return
     DisposableEffect(window) {
         val c = WindowCompat.getInsetsController(window, view)
         val light = c.isAppearanceLightStatusBars
@@ -782,6 +832,7 @@ private fun VideoPage(
     scrub: ScrubController,
     onTap: () -> Unit,
     onPlaying: (Boolean) -> Unit = {},
+    compact: Boolean = false,
 ) {
     BoxWithConstraints(
         Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onTap).testTag("viewer-video-${asset.id}"),
@@ -792,8 +843,20 @@ private fun VideoPage(
         val w = with(px) { fitted.width.toDp() }
         val h = with(px) { fitted.height.toDp() }
         val url = urls.video(asset.id)
-        val player = if (isCurrent) rememberPlayer(url) else null
+        // Where (and whether) it was playing, so a rotation (activity recreation) carries on from there.
+        // Cleared on leaving the page: coming back to a video starts it afresh, as before.
+        val resume = rememberSaveable(asset.id, saver = ResumePoint.Saver) { ResumePoint() }
+        LaunchedEffect(isCurrent) { if (!isCurrent) resume.reset() }
+        val player = if (isCurrent) rememberPlayer(url, autoPlay = resume.playing, startAtMs = resume.atMs) else null
         val playback = rememberPlaybackState(player, asset.durationMs ?: 0)
+        if (player != null) {
+            LaunchedEffect(player) {
+                snapshotFlow { playback.position to playback.playing }.collect { (at, _) ->
+                    resume.atMs = at
+                    resume.playing = player.playWhenReady
+                }
+            }
+        }
         // Frames for the scrub strip: only for the settled page, and only once it plays or the bar is touched.
         var wantFrames by remember(asset.id) { mutableStateOf(false) }
         LaunchedEffect(playback.playing) { if (playback.playing) wantFrames = true }
@@ -810,7 +873,26 @@ private fun VideoPage(
             }
         }
         val reduced = reducedMotion()
-        AnimatedVisibility(
+        if (compact) {
+            // A slim bar over a bottom scrim, clear of the gesture areas; the video never moves.
+            AnimatedVisibility(
+                chrome && isCurrent, Modifier.align(Alignment.BottomCenter),
+                enter = fadeIn(if (reduced) snap() else tween(160)), exit = fadeOut(if (reduced) snap() else tween(140)),
+            ) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                    BottomScrim()
+                    VideoControls(
+                        player, playback,
+                        Modifier.windowInsetsPadding(compactGestureSafeArea).padding(start = 12.dp, end = 12.dp, bottom = 10.dp).fillMaxWidth(),
+                        frames = frames,
+                        aspect = asset.ratio,
+                        scrub = scrub,
+                        onBarTouched = { wantFrames = true },
+                        compact = true,
+                    )
+                }
+            }
+        } else AnimatedVisibility(
             chrome && isCurrent, Modifier.align(Alignment.BottomCenter),
             enter = fadeIn(if (reduced) snap() else tween(160)), exit = fadeOut(if (reduced) snap() else tween(140)),
         ) {
@@ -881,6 +963,82 @@ private fun TopBar(
     }
 }
 
+/**
+ * Compact height (phone landscape): one row over the top of the media on a fading scrim, holding
+ * everything the portrait top bar and action bar do: back, the date on one line, then ♡, album,
+ * share, EDIT, delete and ⋯ (and the lit cast button while casting). Smaller (40dp) buttons.
+ */
+@Composable
+private fun CompactTopBar(
+    asset: TimelineAsset?,
+    caps: Capabilities,
+    onBack: () -> Unit,
+    liveActive: Boolean,
+    onLive: () -> Unit,
+    casting: Boolean,
+    onFavorite: () -> Unit,
+    onAddToAlbum: () -> Unit,
+    onShare: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onMore: () -> Unit,
+) {
+    val button = CompactButton
+    Row(
+        Modifier.fillMaxWidth()
+            .background(Brush.verticalGradient(0f to ScrimColor.copy(alpha = 0.82f), 0.6f to ScrimColor.copy(alpha = 0.5f), 1f to Color.Transparent))
+            .windowInsetsPadding(compactSafeArea.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 28.dp)
+            .testTag("viewer-compact-bar"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DarkIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack, size = button)
+        Spacer(Modifier.width(12.dp))
+        if (asset != null) {
+            val sub = listOfNotNull(takenDate(asset, "EEE HH:mm"), asset.city ?: asset.country).joinToString(" · ")
+            Text(
+                buildAnnotatedString {
+                    append(takenDate(asset, "d MMMM yyyy"))
+                    withStyle(SpanStyle(color = BrutalDark.MutedText, fontSize = Type.Small.fontSize, fontWeight = FontWeight.Medium, fontFamily = Type.Small.fontFamily)) {
+                        append("   ")
+                        append(sub)
+                    }
+                },
+                style = Type.Title.copy(fontSize = 16.sp),
+                color = BrutalDark.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (asset.isLivePhoto) {
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    Modifier.brutalDark(if (liveActive) BrutalDark.Orange else BrutalDark.Panel, shape = RoundedCornerShape(50), shadow = 3.dp)
+                        .clickable(onClick = onLive).padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val ink = if (liveActive) BrutalDark.Shadow else BrutalDark.Text
+                    Icon(Icons.Rounded.MotionPhotosOn, null, tint = ink, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("LIVE", style = Type.Label, color = ink)
+                }
+            }
+        } else Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(4.dp))
+        val enabled = asset != null
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Lit only while casting, as in the portrait top bar.
+            if (casting) CastButton(dark = true, size = button)
+            if (Capability.FAVORITE in caps) FavoriteButton(asset?.isFavorite == true, onFavorite, enabled = enabled, side = button)
+            if (Capability.SERVER_ALBUMS in caps) DarkIconButton(Icons.AutoMirrored.Rounded.PlaylistAdd, "Add to album", onAddToAlbum, enabled = enabled, size = button)
+            DarkIconButton(Icons.Rounded.Share, "Share", onShare, enabled = enabled, size = button)
+            if (Capability.EDIT_SAVE in caps) DarkButton("Edit", onEdit, icon = Icons.Rounded.Edit, enabled = enabled, height = button)
+            if (Capability.TRASH in caps) DarkIconButton(Icons.Rounded.DeleteOutline, "Delete", onDelete, enabled = enabled, size = button)
+            DarkIconButton(Icons.Rounded.MoreVert, "More", onMore, size = button)
+        }
+    }
+}
+
 @Composable
 private fun ActionBar(
     asset: TimelineAsset?,
@@ -914,7 +1072,7 @@ private fun ActionBar(
 
 /** Heart that pops (overshoot scale + a burst ring) when turned on. */
 @Composable
-private fun FavoriteButton(favorite: Boolean, onClick: () -> Unit, enabled: Boolean) {
+private fun FavoriteButton(favorite: Boolean, onClick: () -> Unit, enabled: Boolean, side: Dp = 44.dp) {
     val reduced = reducedMotion()
     val pop = remember { Animatable(1f) }
     val ring = remember { Animatable(1f) }
@@ -928,7 +1086,7 @@ private fun FavoriteButton(favorite: Boolean, onClick: () -> Unit, enabled: Bool
     }
     Box(contentAlignment = Alignment.Center) {
         Box(
-            Modifier.size(44.dp).drawBehind {
+            Modifier.size(side).drawBehind {
                 val t = ring.value
                 if (t < 1f) drawCircle(BrutalDark.Orange.copy(alpha = 1f - t), radius = size.minDimension * (0.4f + 0.6f * t), style = Stroke(3.dp.toPx() * (1f - t) + 1f))
             },
@@ -937,7 +1095,7 @@ private fun FavoriteButton(favorite: Boolean, onClick: () -> Unit, enabled: Bool
             DarkIconButton(
                 if (favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 if (favorite) "Unfavourite" else "Favourite",
-                onClick, active = favorite, enabled = enabled,
+                onClick, active = favorite, enabled = enabled, size = side,
             )
         }
     }
@@ -952,7 +1110,7 @@ private fun Filmstrip(pager: PagerState, timeline: TimelineRepository, urls: Med
     val px = LocalDensity.current
     val cell = 40.dp
     val reduced = reducedMotion()
-    BoxWithConstraints(Modifier.fillMaxWidth().background(BrutalDark.Canvas).padding(vertical = 8.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().background(BrutalDark.Canvas).padding(vertical = 8.dp).testTag("viewer-filmstrip")) {
         val side = (maxWidth - cell) / 2
         val target by remember { derivedStateOf { pager.currentPage } }
         LaunchedEffect(target) {
@@ -986,6 +1144,48 @@ private fun Filmstrip(pager: PagerState, timeline: TimelineRepository, urls: Med
                 }
             }
         }
+    }
+}
+
+/** Below this window height (phone landscape) the viewer goes full-bleed with one overlaid row of chrome. */
+internal val CompactViewerHeight = 480.dp
+
+internal fun isCompactViewerHeight(height: Dp): Boolean = height < CompactViewerHeight
+
+/** The compact chrome's button size (the portrait bars use 44dp). */
+internal val CompactButton = 40.dp
+
+/** What the compact chrome's scrims fade from. */
+internal val ScrimColor = BrutalDark.Canvas
+
+/**
+ * Where the compact chrome keeps clear of: the system bars (even while hidden, so nothing jumps
+ * when they come and go) and the display cutout.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+internal val compactSafeArea: WindowInsets
+    @Composable get() = WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)
+
+/** Compact-height bottom controls keep clear of these: [compactSafeArea] plus the gesture areas (back swipes at the sides, home at the bottom). */
+internal val compactGestureSafeArea: WindowInsets
+    @Composable get() = compactSafeArea.union(WindowInsets.systemGestures).only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)
+
+/** The compact chrome's bottom scrim, under the slim controls only: clear at the top, dark at the bottom edge. */
+@Composable
+internal fun BoxScope.BottomScrim() {
+    val inset = compactGestureSafeArea.asPaddingValues().calculateBottomPadding()
+    Box(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(120.dp + inset)
+            .background(Brush.verticalGradient(0f to Color.Transparent, 0.4f to ScrimColor.copy(alpha = 0.45f), 1f to ScrimColor.copy(alpha = 0.85f))),
+    )
+}
+
+/** A video page's place, saved across activity recreation (rotation). Plain fields: written while playing without recomposing. */
+internal class ResumePoint(var atMs: Long = 0L, var playing: Boolean = true) {
+    fun reset() { atMs = 0L; playing = true }
+
+    companion object {
+        val Saver = listSaver<ResumePoint, Any>(save = { listOf(it.atMs, it.playing) }, restore = { ResumePoint(it[0] as Long, it[1] as Boolean) })
     }
 }
 
